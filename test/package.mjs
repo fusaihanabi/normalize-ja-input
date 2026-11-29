@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, join } from "node:path"
 import { createInterface } from "node:readline"
@@ -102,12 +102,23 @@ try {
     "--no-package-lock", "--cache", cache, join(consumer, filename),
   ])
 
+  const installed = join(consumer, "node_modules", "normalize-ja-input")
+  const source = readFileSync(join(root, "src", "index.ts"))
+  for (const name of ["index.js.map", "index.d.ts.map"]) {
+    const mapPath = join(installed, "dist", name)
+    const { sourceRoot, sources } = JSON.parse(readFileSync(mapPath, "utf8"))
+    assert.equal(sources.length, 1, name)
+    assert.deepEqual(readFileSync(join(dirname(mapPath), sourceRoot, sources[0])), source, name)
+  }
+
   writeFileSync(join(consumer, "runtime.mjs"), `
 import assert from "node:assert/strict"
 import { jaInputPresets, normalizeJaInput, normalizeJaInputWithChanges } from "normalize-ja-input"
 
 assert.equal(normalizeJaInput("ﾔﾏﾀﾞ"), "ﾔﾏﾀﾞ")
-assert.equal(normalizeJaInput("コーヒー"), "コ-ヒ-")
+assert.equal(normalizeJaInput("コーヒー\\n０９０ー１２３４"), "コーヒー\\n090-1234")
+assert.equal(normalizeJaInput("コーヒー\\n０９０ー１２３４", jaInputPresets.legacy), "コ-ヒ- 090-1234")
+assert.equal(normalizeJaInput(" １２３ ", { digits: undefined, trim: undefined }), "123")
 assert.equal(normalizeJaInput("０９０ー１２３４", jaInputPresets.phone), "090-1234")
 assert.equal(normalizeJaInput("Ａ　Ｂ＠ｅｘａｍｐｌｅ．ｊｐ", jaInputPresets.email), "A　B@example.jp")
 assert.equal(normalizeJaInput("ｽｰﾊﾟｰ", { katakana: "fullwidth", hyphens: "preserve" }), "スーパー")
@@ -160,6 +171,8 @@ changes.push("unknown")
 // @ts-expect-error The public option only accepts "preserve" and "fullwidth".
 normalizeJaInput("ﾊﾟﾝ", { katakana: "halfwidth" })
 normalizeJaInput("０９０ー１２３４", jaInputPresets.phone)
+normalizeJaInput("コーヒー", jaInputPresets.legacy)
+normalizeJaInput("１２３", { digits: undefined, trim: undefined })
 normalizeJaInput("　東京都　港区　", { ...jaInputPresets.multilineAddress, trim: false })
 normalizeJaInput("やまだ", { kanaScript: "preserve" })
 normalizeJaInput("ヤマダ", { kanaScript: "hiragana" })
@@ -189,11 +202,26 @@ jaInputPresets.phone = jaInputPresets.phone
 jaInputPresets.phone.hyphens = "between-digits"
 `)
   runNode([
-    tsc, "--noEmit", "--strict", "--module", "NodeNext",
+    tsc, "--noEmit", "--strict", "--exactOptionalPropertyTypes", "--module", "NodeNext",
     "--typeRoots", "./node_modules/@types", "types.mts",
   ])
 
   expectCliOutput(["　ＡＢＣ１２３　"], "ABC123")
+  expectCliOutput([], "コーヒー\r\n\r\n090-1234", "コーヒー\r\n\r\n０９０ー１２３４")
+  expectCliOutput(["--preset", "legacy"], "コ-ヒ- 090-1234", "コーヒー\r\n\r\n０９０ー１２３４")
+  expectCliOutput([], "A�B", "Ａ�Ｂ")
+  const chunkedOutput = runNode([
+    "--input-type=module", "--eval", `
+      import { Readable } from "node:stream"
+
+      const bytes = Buffer.from("コーヒー\\n０９０ー１２３４")
+      Object.defineProperty(process, "stdin", {
+        value: Readable.from([bytes.subarray(0, 1), bytes.subarray(1)]),
+      })
+      await import("./node_modules/normalize-ja-input/bin/normalize-ja-input.mjs")
+    `,
+  ])
+  assert.equal(chunkedOutput, "コーヒー\n090-1234")
   expectCliOutput(
     ["--preset", "multilineAddress"],
     "東京都 港区\r\n\r\n芝公園 1丁目",
@@ -210,6 +238,11 @@ jaInputPresets.phone.hyphens = "between-digits"
 
   expectCliOutput(["--jsonl"], '"ABC"\n""\n', '"　ＡＢＣ　"\r\n""')
   expectCliOutput(["--jsonl"], "")
+  expectCliOutput(
+    ["--jsonl", "--field-preset", "note=legacy"],
+    '{"note":"コ-ヒ- 090-1234"}\n',
+    '{"note":"コーヒー\\n０９０ー１２３４"}\n',
+  )
   expectCliOutput(
     ["--jsonl", "--preset", "multilineAddress"],
     '"東京都 港区\\n芝公園 1丁目"\n"大阪府 大阪市"\n',
@@ -300,6 +333,19 @@ jaInputPresets.phone.hyphens = "between-digits"
   )
 
   const usageHint = "Run normalize-ja-input --help for usage.\n"
+  const invalidUtf8 = Buffer.concat([Buffer.from("Ａ"), Buffer.from([0xff])])
+  const truncatedUtf8 = Buffer.from([0xe3, 0x81])
+  for (const args of [[], ["--changes"], ["--check"], ["--preset", "legacy"]]) {
+    for (const input of [invalidUtf8, truncatedUtf8]) {
+      const failure = runCli(args, input)
+      assert.ifError(failure.error)
+      assert.equal(failure.status, 2, failure.stderr)
+      assert.equal(failure.stdout, "")
+      assert.equal(failure.stderr, "normalize-ja-input: Standard input is not valid UTF-8.\n" + usageHint)
+    }
+  }
+  expectCliOutput(["Ａ"], "A", invalidUtf8)
+
   expectCliCheck(
     ["--jsonl"],
     '"Ａ"\nnull\n"Ｂ"',
@@ -319,7 +365,7 @@ jaInputPresets.phone.hyphens = "between-digits"
   assert.equal(help.status, 0, help.stderr)
   assert.equal(help.stderr, "")
   assert.match(help.stdout, /normalize-ja-input \[--preset <name>\]/)
-  assert.match(help.stdout, /phone, furigana, email, multilineAddress/)
+  assert.match(help.stdout, /phone, furigana, email, multilineAddress, legacy/)
   assert.match(help.stdout, /--jsonl/)
   assert.match(help.stdout, /--field <name>/)
   assert.match(help.stdout, /--field-preset <name>=<preset>/)
@@ -403,7 +449,7 @@ jaInputPresets.phone.hyphens = "between-digits"
     [`${multiRecord}\r\n`, partlyChangedRecord],
     [normalizedMultiRecord, unchangedMultiRecord],
   )
-  console.log("Packed package passed runtime import, public type, and CLI checks.")
+  console.log("Packed package passed runtime import, public type, source map, and CLI checks.")
 } finally {
   const resolved = realpathSync(consumer)
   if (resolved !== consumer || dirname(resolved) !== root) {

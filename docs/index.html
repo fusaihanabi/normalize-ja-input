@@ -65,7 +65,7 @@ normalizeJaInput("　ＴＥＬ：０９０ー１２３４ー５６７８　")
         <div class="container">
           <div class="section-intro">
             <h2>Live demo</h2>
-            <p>日本語入力で混ざりがちな文字をその場で正規化します。</p>
+            <p>既定では数字に挟まれていない長音符と途中の改行を残します。「Legacy (v1)」で従来の整形を試せます。</p>
           </div>
 
           <div class="demo-card">
@@ -81,11 +81,13 @@ normalizeJaInput("　ＴＥＬ：０９０ー１２３４ー５６７８　")
                 <div class="field-group">
                   <label for="demoPreset" class="field-label">Preset</label>
                   <select class="field-input" id="demoPreset">
-                    <option value="custom">Custom</option>
+                    <option value="default">Default</option>
                     <option value="phone">Phone</option>
                     <option value="furigana">Furigana</option>
                     <option value="email">Email</option>
                     <option value="multilineAddress">Multiline address</option>
+                    <option value="legacy">Legacy (v1)</option>
+                    <option value="custom">Custom</option>
                   </select>
                 </div>
 
@@ -140,16 +142,16 @@ normalizeJaInput("　ＴＥＬ：０９０ー１２３４ー５６７８　")
                   <div>
                     <label class="field-label" for="collapseSpaces">Whitespace collapsing</label>
                     <select class="field-input" id="collapseSpaces">
-                      <option value="true">Collapse spaces, tabs and line breaks</option>
                       <option value="horizontal">Collapse spaces and tabs</option>
+                      <option value="true">Collapse spaces, tabs and line breaks</option>
                       <option value="false">Disable collapsing</option>
                     </select>
                   </div>
                   <div>
                     <label class="field-label" for="hyphens">Hyphen variants</label>
                     <select class="field-input" id="hyphens">
-                      <option value="ascii">Normalize everywhere</option>
                       <option value="between-digits">Normalize between digits</option>
+                      <option value="ascii">Normalize everywhere</option>
                       <option value="preserve">Preserve</option>
                     </select>
                   </div>
@@ -237,8 +239,8 @@ normalizeJaInput("　ＴＥＬ：０９０ー１２３４ー５６７８　")
               <div class="code-card">
                 <pre><code>import { normalizeJaInput } from "normalize-ja-input"
 
-const value = normalizeJaInput("　ＡＢＣー１２３　")
-// "ABC-123"</code></pre>
+const value = normalizeJaInput("　コーヒー　０９０ー１２３４　")
+// "コーヒー 090-1234"</code></pre>
               </div>
             </div>
           </div>
@@ -264,19 +266,22 @@ normalizeJaInput("やまだ　ﾀﾛｳ", {
 normalizeJaInputWithChanges("　０９０ー１２３４　", jaInputPresets.phone)
 // { value: "090-1234", changes: ["spaces", "digits", "hyphens", "trim"] }
 
+normalizeJaInput("コーヒー\n０９０ー１２３４", jaInputPresets.legacy)
+// "コ-ヒ- 090-1234"
+
 normalizeJaInput(input: string, options?: {
-  trim?: boolean
-  lineEndings?: "preserve" | "lf"
-  trimLines?: boolean
-  collapseSpaces?: boolean | "horizontal"
-  spaces?: "preserve" | "halfwidth" | "ascii"
-  digits?: "preserve" | "halfwidth"
-  alphabets?: "preserve" | "halfwidth"
-  katakana?: "preserve" | "fullwidth"
-  kanaScript?: "preserve" | "hiragana" | "katakana"
-  kanaMarks?: "preserve" | "compose"
-  hyphens?: "preserve" | "ascii" | "between-digits"
-  punctuation?: "preserve" | "ascii"
+  trim?: boolean | undefined
+  lineEndings?: "preserve" | "lf" | undefined
+  trimLines?: boolean | undefined
+  collapseSpaces?: boolean | "horizontal" | undefined
+  spaces?: "preserve" | "halfwidth" | "ascii" | undefined
+  digits?: "preserve" | "halfwidth" | undefined
+  alphabets?: "preserve" | "halfwidth" | undefined
+  katakana?: "preserve" | "fullwidth" | undefined
+  kanaScript?: "preserve" | "hiragana" | "katakana" | undefined
+  kanaMarks?: "preserve" | "compose" | undefined
+  hyphens?: "preserve" | "ascii" | "between-digits" | undefined
+  punctuation?: "preserve" | "ascii" | undefined
 }): string</code></pre>
               </div>
             </div>
@@ -297,7 +302,7 @@ normalizeJaInput(input: string, options?: {
                 <pre><code>&lt;script type="module"&gt;
   import { normalizeJaInput } from "https://unpkg.com/normalize-ja-input/dist/index.js"
 
-  console.log(normalizeJaInput("　ＡＢＣー１２３　"))
+  console.log(normalizeJaInput("　０９０ー１２３４　"))
 &lt;/script&gt;</code></pre>
               </div>
             </div>
@@ -307,7 +312,7 @@ normalizeJaInput(input: string, options?: {
                 <pre><code>&lt;script type="module"&gt;
   import { normalizeJaInput } from "https://cdn.jsdelivr.net/npm/normalize-ja-input/dist/index.js"
 
-  console.log(normalizeJaInput("　ＡＢＣー１２３　"))
+  console.log(normalizeJaInput("　０９０ー１２３４　"))
 &lt;/script&gt;</code></pre>
               </div>
             </div>

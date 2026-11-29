@@ -1,6 +1,6 @@
 {
   "name": "normalize-ja-input",
-  "version": "1.7.1",
+  "version": "2.0.0",
   "description": "Tiny TypeScript utility for normalizing Japanese form input.",
   "type": "module",
   "exports": {
@@ -17,6 +17,7 @@
   "files": [
     "bin/normalize-ja-input.mjs",
     "dist",
+    "src/index.ts",
     "README.md",
     "README.en.md",
     "LICENSE"

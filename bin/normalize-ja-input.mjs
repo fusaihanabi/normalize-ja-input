@@ -28,6 +28,26 @@ function reportNormalizationNeeded(message) {
 process.stdout.on("error", ioError)
 process.stderr.on("error", () => { process.exitCode = 1 })
 
+function decodeUtf8(decoder, bytes, options) {
+  try {
+    return decoder.decode(bytes, options)
+  } catch {
+    return undefined
+  }
+}
+
+async function readUtf8Text(input) {
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+  let value = ""
+  for await (const chunk of input) {
+    const text = decodeUtf8(decoder, chunk, { stream: true })
+    if (text === undefined) return undefined
+    value += text
+  }
+  const tail = decodeUtf8(decoder)
+  return tail === undefined ? undefined : value + tail
+}
+
 async function* readLines(input) {
   const fragments = []
   for await (const chunk of input) {
@@ -176,13 +196,12 @@ async function normalizeJsonl(input, { options, includeChanges, field, fieldPres
 
   for await (const line of readLines(input)) {
     lineNumber += 1
-    let text
-    try {
-      text = decoder.decode(line).replace(/\r$/, "")
-    } catch {
+    const decodedLine = decodeUtf8(decoder, line)
+    if (decodedLine === undefined) {
       usageError(`Line ${lineNumber} is not valid UTF-8.`)
       return
     }
+    const text = decodedLine.replace(/\r$/, "")
 
     let value
     try {
@@ -335,10 +354,10 @@ Normalize one text argument or read UTF-8 text from standard input.
       usageError("Provide a text argument or pipe text to standard input.")
       return
     }
-    stdin.setEncoding("utf8")
-    input = ""
-    for await (const chunk of stdin) {
-      input += chunk
+    input = await readUtf8Text(stdin)
+    if (input === undefined) {
+      usageError("Standard input is not valid UTF-8.")
+      return
     }
   }
   if (values.check) {

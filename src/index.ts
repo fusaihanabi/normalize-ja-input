@@ -1,39 +1,39 @@
 export type NormalizeJaInputOptions = {
   /** Trim leading and trailing whitespace after normalization. */
-  trim?: boolean
+  trim?: boolean | undefined
 
   /** Convert CRLF and standalone CR line endings to LF. */
-  lineEndings?: "preserve" | "lf"
+  lineEndings?: "preserve" | "lf" | undefined
 
   /** Remove spaces and tabs from the start and end of each line. */
-  trimLines?: boolean
+  trimLines?: boolean | undefined
 
   /** Collapse ASCII whitespace, or only spaces and tabs with "horizontal". */
-  collapseSpaces?: boolean | "horizontal"
+  collapseSpaces?: boolean | "horizontal" | undefined
 
   /** Convert full-width spaces, or also no-break and narrow no-break spaces with "ascii". */
-  spaces?: "preserve" | "halfwidth" | "ascii"
+  spaces?: "preserve" | "halfwidth" | "ascii" | undefined
 
   /** Convert full-width digits to half-width digits. */
-  digits?: "preserve" | "halfwidth"
+  digits?: "preserve" | "halfwidth" | undefined
 
   /** Convert full-width Latin alphabets to half-width alphabets. */
-  alphabets?: "preserve" | "halfwidth"
+  alphabets?: "preserve" | "halfwidth" | undefined
 
   /** Convert half-width katakana to full-width katakana. */
-  katakana?: "preserve" | "fullwidth"
+  katakana?: "preserve" | "fullwidth" | undefined
 
   /** Convert characters with counterparts in the other kana script. */
-  kanaScript?: "preserve" | "hiragana" | "katakana"
+  kanaScript?: "preserve" | "hiragana" | "katakana" | undefined
 
   /** Compose kana with a following combining voicing mark when possible. */
-  kanaMarks?: "preserve" | "compose"
+  kanaMarks?: "preserve" | "compose" | undefined
 
   /** Convert hyphen variants everywhere or only between ASCII or full-width digits. */
-  hyphens?: "preserve" | "ascii" | "between-digits"
+  hyphens?: "preserve" | "ascii" | "between-digits" | undefined
 
   /** Convert ＠, ．, ＿, and ＋ to ASCII. */
-  punctuation?: "preserve" | "ascii"
+  punctuation?: "preserve" | "ascii" | undefined
 }
 
 export type NormalizeJaInputResult = {
@@ -42,10 +42,10 @@ export type NormalizeJaInputResult = {
   changes: (keyof NormalizeJaInputOptions)[]
 }
 
-/** Read-only option overrides for common form fields. */
+/** Read-only option overrides for common form fields and v1 normalization. */
 export const jaInputPresets = Object.freeze({
-  phone: Object.freeze({ hyphens: "between-digits" }),
-  furigana: Object.freeze({ katakana: "fullwidth", hyphens: "preserve" }),
+  phone: Object.freeze({ hyphens: "between-digits", collapseSpaces: true }),
+  furigana: Object.freeze({ katakana: "fullwidth", hyphens: "preserve", collapseSpaces: true }),
   email: Object.freeze({
     punctuation: "ascii",
     hyphens: "preserve",
@@ -53,22 +53,8 @@ export const jaInputPresets = Object.freeze({
     collapseSpaces: false,
   }),
   multilineAddress: Object.freeze({ collapseSpaces: "horizontal", hyphens: "preserve" }),
+  legacy: Object.freeze({ hyphens: "ascii", collapseSpaces: true }),
 } satisfies Record<string, Readonly<NormalizeJaInputOptions>>)
-
-const DEFAULT_OPTIONS: Required<NormalizeJaInputOptions> = {
-  trim: true,
-  lineEndings: "preserve",
-  trimLines: false,
-  collapseSpaces: true,
-  spaces: "halfwidth",
-  digits: "halfwidth",
-  alphabets: "halfwidth",
-  katakana: "preserve",
-  kanaScript: "preserve",
-  kanaMarks: "preserve",
-  hyphens: "ascii",
-  punctuation: "preserve",
-}
 
 const FULLWIDTH_ASCII_OFFSET = 0xfee0
 const HALFWIDTH_KATAKANA = /[ｦ-ﾝ][ﾞﾟ]?/g
@@ -115,7 +101,20 @@ function normalize(
   options: NormalizeJaInputOptions,
   changes?: NormalizeJaInputResult["changes"],
 ): string {
-  const opts = { ...DEFAULT_OPTIONS, ...options }
+  const {
+    spaces = "halfwidth",
+    digits = "halfwidth",
+    alphabets = "halfwidth",
+    katakana = "preserve",
+    kanaMarks = "preserve",
+    kanaScript = "preserve",
+    hyphens = "between-digits",
+    punctuation = "preserve",
+    lineEndings = "preserve",
+    trimLines = false,
+    collapseSpaces = "horizontal",
+    trim = true,
+  } = { ...options }
   let value = input
 
   function apply(option: keyof NormalizeJaInputOptions, nextValue: string) {
@@ -125,25 +124,25 @@ function normalize(
     value = nextValue
   }
 
-  if (opts.spaces === "ascii") {
+  if (spaces === "ascii") {
     apply("spaces", value.replace(/[\u3000\u00a0\u202f]/g, " "))
-  } else if (opts.spaces === "halfwidth") {
+  } else if (spaces === "halfwidth") {
     apply("spaces", value.replace(/\u3000/g, " "))
   }
 
-  if (opts.digits === "halfwidth") {
+  if (digits === "halfwidth") {
     apply("digits", value.replace(/[０-９]/g, char =>
       String.fromCharCode(char.charCodeAt(0) - FULLWIDTH_ASCII_OFFSET),
     ))
   }
 
-  if (opts.alphabets === "halfwidth") {
+  if (alphabets === "halfwidth") {
     apply("alphabets", value.replace(/[Ａ-Ｚａ-ｚ]/g, char =>
       String.fromCharCode(char.charCodeAt(0) - FULLWIDTH_ASCII_OFFSET),
     ))
   }
 
-  if (opts.katakana === "fullwidth") {
+  if (katakana === "fullwidth") {
     apply("katakana", value.replace(HALFWIDTH_KATAKANA, kana => {
       const normalized = kana.normalize("NFKC")
       // Preserve the original mark if it cannot combine into a single kana.
@@ -151,29 +150,29 @@ function normalize(
     }))
   }
 
-  const composeMarks = opts.kanaMarks === "compose"
+  const composeMarks = kanaMarks === "compose"
   if (composeMarks) {
     apply("kanaMarks", composeKanaMarks(value))
   }
 
-  if (opts.kanaScript === "katakana") {
+  if (kanaScript === "katakana") {
     apply("kanaScript", value.replace(/[ぁ-ゖゝゞ]/g, kana =>
       String.fromCharCode(kana.charCodeAt(0) + KANA_SCRIPT_OFFSET),
     ))
-  } else if (opts.kanaScript === "hiragana") {
+  } else if (kanaScript === "hiragana") {
     apply("kanaScript", value.replace(/[ァ-ヶヽヾ]/g, kana =>
       String.fromCharCode(kana.charCodeAt(0) - KANA_SCRIPT_OFFSET),
     ))
   }
 
-  if (composeMarks && opts.kanaScript !== "preserve") {
+  if (composeMarks && kanaScript !== "preserve") {
     // Converting the base character can make an unmatched mark composable.
     apply("kanaMarks", composeKanaMarks(value))
   }
 
-  if (opts.hyphens === "ascii") {
+  if (hyphens === "ascii") {
     apply("hyphens", value.replace(HYPHEN_LIKE_CHARS, "-"))
-  } else if (opts.hyphens === "between-digits") {
+  } else if (hyphens === "between-digits") {
     apply("hyphens", value.replace(HYPHEN_LIKE_CHARS, (char, index: number, input: string) =>
       DIGIT.test(input.charAt(index - 1)) && DIGIT.test(input.charAt(index + 1))
         ? "-"
@@ -181,17 +180,17 @@ function normalize(
     ))
   }
 
-  if (opts.punctuation === "ascii") {
+  if (punctuation === "ascii") {
     apply("punctuation", value.replace(/[＠．＿＋]/g, char =>
       String.fromCharCode(char.charCodeAt(0) - FULLWIDTH_ASCII_OFFSET),
     ))
   }
 
-  if (opts.lineEndings === "lf") {
+  if (lineEndings === "lf") {
     apply("lineEndings", value.replace(/\r\n?/g, "\n"))
   }
 
-  if (opts.trimLines) {
+  if (trimLines) {
     apply("trimLines", value.replace(/[ \t]+/g, (spaces, index: number, input: string) => {
       const before = input.charAt(index - 1)
       const after = input.charAt(index + spaces.length)
@@ -200,12 +199,12 @@ function normalize(
     }))
   }
 
-  if (opts.collapseSpaces) {
-    const whitespace = opts.collapseSpaces === "horizontal" ? /[ \t]+/g : /[ \t\r\n]+/g
+  if (collapseSpaces) {
+    const whitespace = collapseSpaces === "horizontal" ? /[ \t]+/g : /[ \t\r\n]+/g
     apply("collapseSpaces", value.replace(whitespace, " "))
   }
 
-  if (opts.trim) {
+  if (trim) {
     apply("trim", value.trim())
   }
 

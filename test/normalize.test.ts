@@ -6,8 +6,10 @@ describe("normalizeJaInput", () => {
     expect(normalizeJaInput("　山田　太郎　")).toBe("山田 太郎")
   })
 
-  it("collapses consecutive whitespace", () => {
-    expect(normalizeJaInput("山田   \t\n  太郎")).toBe("山田 太郎")
+  it("collapses spaces and tabs while preserving interior line endings by default", () => {
+    expect(normalizeJaInput("\r\n山田   \t太郎\r\n\r\n芝公園\r受付\n")).toBe(
+      "山田 太郎\r\n\r\n芝公園\r受付",
+    )
   })
 
   it("converts full-width digits to half-width digits", () => {
@@ -18,9 +20,16 @@ describe("normalizeJaInput", () => {
     expect(normalizeJaInput("ＡＢＣｘｙｚ")).toBe("ABCxyz")
   })
 
-  it("normalizes common hyphen-like characters", () => {
-    expect(normalizeJaInput("090ー1234−5678")).toBe("090-1234-5678")
-    expect(normalizeJaInput("A－B―C‐D‑E‒F–G—H﹣IｰJ")).toBe("A-B-C-D-E-F-G-H-I-J")
+  it("normalizes hyphen variants between digits by default", () => {
+    expect(normalizeJaInput("コーヒー ０９０ー１２３４−５６７８ A－B")).toBe(
+      "コーヒー 090-1234-5678 A－B",
+    )
+  })
+
+  it("can normalize hyphen variants everywhere", () => {
+    expect(normalizeJaInput("A－B―C‐D‑E‒F–G—H﹣IｰJ", { hyphens: "ascii" })).toBe(
+      "A-B-C-D-E-F-G-H-I-J",
+    )
   })
 
   it("normalizes common Japanese form input", () => {
@@ -111,7 +120,7 @@ describe("normalizeJaInput", () => {
 
   it("preserves half-width katakana by default or when explicitly requested", () => {
     expect(normalizeJaInput("ﾔﾏﾀﾞ")).toBe("ﾔﾏﾀﾞ")
-    expect(normalizeJaInput("ｽｰﾊﾟｰ", { katakana: "preserve" })).toBe("ｽ-ﾊﾟ-")
+    expect(normalizeJaInput("ｽｰﾊﾟｰ", { katakana: "preserve" })).toBe("ｽｰﾊﾟｰ")
     expect(normalizeJaInput("ｽｰﾊﾟｰ", { katakana: "preserve", hyphens: "preserve" })).toBe(
       "ｽｰﾊﾟｰ",
     )
@@ -131,7 +140,7 @@ describe("normalizeJaInput", () => {
   it("applies each hyphen policy after converting half-width katakana", () => {
     const options = { katakana: "fullwidth" } as const
     const input = "ｽｰﾊﾟｰ ０９０ｰ１２３４"
-    expect(normalizeJaInput(input, options)).toBe("ス-パ- 090-1234")
+    expect(normalizeJaInput(input, { ...options, hyphens: "ascii" })).toBe("ス-パ- 090-1234")
     expect(normalizeJaInput(input, { ...options, hyphens: "preserve" })).toBe(
       "スーパー 090ー1234",
     )
@@ -173,7 +182,7 @@ describe("normalizeJaInput", () => {
 
     const input = "ｽｰﾊﾟｰ ０９０ｰ１２３４"
     const options = { katakana: "fullwidth", kanaScript: "hiragana" } as const
-    expect(normalizeJaInput(input, options)).toBe("す-ぱ- 090-1234")
+    expect(normalizeJaInput(input, { ...options, hyphens: "ascii" })).toBe("す-ぱ- 090-1234")
     expect(normalizeJaInput(input, { ...options, hyphens: "preserve" })).toBe("すーぱー 090ー1234")
     expect(normalizeJaInput(input, { ...options, hyphens: "between-digits" })).toBe(
       "すーぱー 090-1234",
@@ -235,10 +244,8 @@ describe("normalizeJaInput", () => {
 
   it("uses the existing whitespace settings after normalizing line endings", () => {
     const input = "\r\n山田\r\n\r太郎\r"
-    expect(normalizeJaInput(input, { lineEndings: "lf" })).toBe("山田 太郎")
-    expect(normalizeJaInput(input, { lineEndings: "lf", collapseSpaces: "horizontal" })).toBe(
-      "山田\n\n太郎",
-    )
+    expect(normalizeJaInput(input, { lineEndings: "lf", collapseSpaces: true })).toBe("山田 太郎")
+    expect(normalizeJaInput(input, { lineEndings: "lf" })).toBe("山田\n\n太郎")
     expect(normalizeJaInput(input, {
       lineEndings: "lf",
       collapseSpaces: "horizontal",
@@ -299,7 +306,25 @@ describe("normalizeJaInput", () => {
       trim: false,
     })).toBe("\n山田 太郎\r\n東京都 港区\n")
     expect(normalizeJaInput("\n山田\n太郎\n", { collapseSpaces: "horizontal" })).toBe("山田\n太郎")
-    expect(normalizeJaInput("山田\n太郎")).toBe("山田 太郎")
+  })
+
+  it("uses defaults for undefined options and honors explicit overrides", () => {
+    const input = "　Ａ　 \tコーヒー ０９０ー１２３４\n終了　"
+    const defaults = {
+      spaces: undefined,
+      digits: undefined,
+      alphabets: undefined,
+      hyphens: undefined,
+      collapseSpaces: undefined,
+      trim: undefined,
+    }
+    expect(normalizeJaInput(input, defaults)).toBe("A コーヒー 090-1234\n終了")
+    expect(normalizeJaInput(input, { ...defaults, digits: "preserve", trim: false })).toBe(
+      " A コーヒー ０９０-１２３４\n終了 ",
+    )
+    expect(normalizeJaInputWithChanges(input, defaults)).toEqual(
+      normalizeJaInputWithChanges(input),
+    )
   })
 })
 
@@ -362,13 +387,13 @@ describe("normalizeJaInputWithChanges", () => {
 
 describe("jaInputPresets", () => {
   it("normalizes phone separators between digits and preserves other long marks", () => {
-    expect(normalizeJaInput("コーヒー ０９０ー１２３４−５６７８", jaInputPresets.phone)).toBe(
+    expect(normalizeJaInput("コーヒー\r\n０９０ー１２３４−５６７８", jaInputPresets.phone)).toBe(
       "コーヒー 090-1234-5678",
     )
   })
 
   it("normalizes furigana and keeps the long vowel marks", () => {
-    expect(normalizeJaInput("ｽｰﾊﾟｰ　ﾔﾏﾀﾞ", jaInputPresets.furigana)).toBe("スーパー ヤマダ")
+    expect(normalizeJaInput("ｽｰﾊﾟｰ\nﾔﾏﾀﾞ", jaInputPresets.furigana)).toBe("スーパー ヤマダ")
   })
 
   it("normalizes email punctuation and preserves interior whitespace and hyphens", () => {
@@ -391,7 +416,15 @@ describe("jaInputPresets", () => {
     expect(normalizeJaInput(input, { ...jaInputPresets.multilineAddress, trim: false })).toBe(
       "\n東京都 港区\nメゾン青山 101\n",
     )
-    expect(normalizeJaInput(input)).toBe("東京都 港区 メゾン青山 101")
+    expect(normalizeJaInput(input)).toBe("東京都 港区\nメゾン青山 101")
+  })
+
+  it("restores the v1 hyphen and whitespace defaults with the legacy preset", () => {
+    const input = "コーヒー\r\n\r\n０９０ー１２３４"
+    expect(normalizeJaInputWithChanges(input, jaInputPresets.legacy)).toEqual({
+      value: "コ-ヒ- 090-1234",
+      changes: ["digits", "hyphens", "collapseSpaces"],
+    })
   })
 
   it("can normalize pasted spaces without folding address line breaks", () => {

@@ -11,13 +11,30 @@ normalizeJaInput("　ＴＥＬ：０９０ー１２３４ー５６７８　")
 // => "TEL：090-1234-5678"
 ```
 
+## Upgrading to 2.0
+
+By default, hyphen variants are converted only between ASCII or fullwidth digits, and interior line breaks and blank lines are preserved. Set `trim: false` to keep whitespace and line breaks at either end of the input.
+
+```ts
+import { jaInputPresets, normalizeJaInput } from "normalize-ja-input"
+
+const input = "コーヒー\n０９０ー１２３４"
+normalizeJaInput(input)
+// => "コーヒー\n090-1234"
+
+normalizeJaInput(input, jaInputPresets.legacy)
+// => "コ-ヒ- 090-1234"
+```
+
+Use `--preset legacy` to select the v1 normalization rules in the CLI. Invalid UTF-8 on standard input is an error with every preset. In the API, an option set to `undefined` uses its default.
+
 ## Install
 
 ```sh
 npm install normalize-ja-input
 ```
 
-The package ships as ESM with TypeScript declarations. Browsers can load it directly from [unpkg](https://unpkg.com/normalize-ja-input/dist/index.js) or [jsDelivr](https://cdn.jsdelivr.net/npm/normalize-ja-input/dist/index.js). The live demo includes an import example for each provider. [CDN examples](https://fusaihanabi.github.io/normalize-ja-input/#cdn)
+The package ships as ESM with TypeScript declarations, maps, and the TypeScript source referenced by those maps. Browsers can load it directly from [unpkg](https://unpkg.com/normalize-ja-input/dist/index.js) or [jsDelivr](https://cdn.jsdelivr.net/npm/normalize-ja-input/dist/index.js). The live demo includes an import example for each provider. [CDN examples](https://fusaihanabi.github.io/normalize-ja-input/#cdn)
 
 ## API
 
@@ -25,9 +42,9 @@ The package ships as ESM with TypeScript declarations. Browsers can load it dire
 | --- | --- |
 | `normalizeJaInput(input, options?)` | Returns the normalized string. |
 | `normalizeJaInputWithChanges(input, options?)` | Returns the normalized string and the option names that changed it. |
-| `NormalizeJaInputOptions` | Type of the optional second argument to both functions. All fields are optional. |
+| `NormalizeJaInputOptions` | Type of the optional second argument to both functions. Omitted fields and fields set to `undefined` use their defaults. |
 | `NormalizeJaInputResult` | Return type of `normalizeJaInputWithChanges`. |
-| `jaInputPresets` | Read-only option overrides for common form fields. |
+| `jaInputPresets` | Read-only option overrides for common form fields and v1 normalization. |
 
 ```ts
 import {
@@ -55,11 +72,11 @@ normalizeJaInputWithChanges("やまだ　ﾀﾛｳ", options)
 | 5 | `kanaMarks` | `"preserve"` | `"compose"` |
 | 6 | `kanaScript` | `"preserve"` | `"hiragana"`, `"katakana"` |
 | 7 | Reapply `kanaMarks` | — | Runs when composition and script conversion are both enabled. |
-| 8 | `hyphens` | `"ascii"` | `"preserve"`, `"between-digits"` |
+| 8 | `hyphens` | `"between-digits"` | `"preserve"`, `"ascii"` |
 | 9 | `punctuation` | `"preserve"` | `"ascii"` |
 | 10 | `lineEndings` | `"preserve"` | `"lf"` |
 | 11 | `trimLines` | `false` | `true` |
-| 12 | `collapseSpaces` | `true` | `false`, `"horizontal"` |
+| 12 | `collapseSpaces` | `"horizontal"` | `true`, `false` |
 | 13 | `trim` | `true` | `false` |
 
 #### Character width and hyphens
@@ -70,7 +87,7 @@ normalizeJaInputWithChanges("やまだ　ﾀﾛｳ", options)
 - `punctuation: "ascii"` converts `＠`, `．`, `＿`, and `＋` to `@`, `.`, `_`, and `+`. Hyphen conversion has its own option.
 
 ```ts
-normalizeJaInput("コーヒー　０９０ー１２３４", { hyphens: "between-digits" })
+normalizeJaInput("コーヒー　０９０ー１２３４")
 // => "コーヒー 090-1234"
 ```
 
@@ -110,10 +127,11 @@ Pass a preset as the second argument. Any option omitted from the preset uses th
 
 | Preset | Overrides | Example input → output |
 | --- | --- | --- |
-| `phone` | `hyphens: "between-digits"` | `０９０ー１２３４` → `090-1234` |
-| `furigana` | `katakana: "fullwidth"`, `hyphens: "preserve"` | `ﾔﾏﾀﾞ ﾒｱﾘｰ` → `ヤマダ メアリー` |
+| `phone` | `hyphens: "between-digits"`, `collapseSpaces: true` | `０９０ー１２３４` → `090-1234` |
+| `furigana` | `katakana: "fullwidth"`, `hyphens: "preserve"`, `collapseSpaces: true` | `ﾔﾏﾀﾞ ﾒｱﾘｰ` → `ヤマダ メアリー` |
 | `email` | `punctuation: "ascii"`, `hyphens: "preserve"`, `spaces: "preserve"`, `collapseSpaces: false` | `ａ＿１＠ｅｘａｍｐｌｅ．ｊｐ` → `a_1@example.jp` |
 | `multilineAddress` | `collapseSpaces: "horizontal"`, `hyphens: "preserve"` | `東京都　　港区\nメゾン青山　１０１` → `東京都 港区\nメゾン青山 101` |
+| `legacy` | `hyphens: "ascii"`, `collapseSpaces: true` | `コーヒー\n０９０ー１２３４` → `コ-ヒ- 090-1234` |
 
 For names, consider `{ hyphens: "preserve" }` to keep prolonged sound marks. Run phone number, postal code, and other field validation after normalization.
 
@@ -140,7 +158,7 @@ Pass one string argument or pipe UTF-8 text to standard input. For an empty stri
 
 | Flag | Behavior |
 | --- | --- |
-| `--preset <name>` | Applies `phone`, `furigana`, `email`, or `multilineAddress`. Omitting it uses the library defaults. |
+| `--preset <name>` | Applies `phone`, `furigana`, `email`, `multilineAddress`, or `legacy`. Omitting it uses the library defaults. |
 | `--changes` | Writes the normalized value and change information as JSON followed by LF. |
 | `--check` | Reports where normalization is needed through standard error. |
 | `--jsonl` | Reads and writes one JSON value per line. |
@@ -153,8 +171,10 @@ Pass one string argument or pipe UTF-8 text to standard input. For an empty stri
 | --- | --- |
 | `0` | Normalization or help completed, or check mode found no changes. |
 | `1` | An input or output operation failed. |
-| `2` | Invalid options, arguments, or JSON Lines input, or standard input is a terminal and no text argument was supplied. |
+| `2` | Invalid options, arguments, or JSON Lines input, invalid UTF-8 on standard input, or standard input is a terminal and no text argument was supplied. |
 | `3` | Check mode finished reading valid input and found text that needs normalization. |
+
+In regular text mode, invalid UTF-8 on standard input produces a diagnostic on standard error and leaves standard output empty.
 
 ### JSON Lines
 
@@ -204,6 +224,7 @@ This example exits with code `3`.
 
 ## Live demo
 
+- Try **Mixed** or **Multiline** and switch between **Default** and **Legacy (v1)** to compare how the two presets handle prolonged sound marks and line breaks.
 - The **Combining mark** example shows how the code-point count changes from three to two when the combining mark in `がく` is composed.
 - **Mixed spaces** labels three types of spaces with their code points. Select **Fullwidth + no-break spaces** to convert all three to ASCII spaces.
 - **Mixed line endings** selects the multiline address preset and displays CRLF, CR, and LF as `\r\n`, `\r`, and `\n`. Select **Normalize to LF** to standardize the output.

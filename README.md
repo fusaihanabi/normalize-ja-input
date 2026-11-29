@@ -11,6 +11,23 @@ normalizeJaInput("　ＴＥＬ：０９０ー１２３４ー５６７８　")
 // => "TEL：090-1234-5678"
 ```
 
+## 2.0 への移行
+
+既定では、ハイフン類は半角・全角数字の間だけで変換し、途中の改行や空行は残します。入力全体の前後の空白や改行も残すには、`trim: false` を指定します。
+
+```ts
+import { jaInputPresets, normalizeJaInput } from "normalize-ja-input"
+
+const input = "コーヒー\n０９０ー１２３４"
+normalizeJaInput(input)
+// => "コーヒー\n090-1234"
+
+normalizeJaInput(input, jaInputPresets.legacy)
+// => "コ-ヒ- 090-1234"
+```
+
+CLI で従来の整形ルールを使うには `--preset legacy` を指定します。標準入力の不正な UTF-8 は、このプリセットでもエラーになります。API では、値が `undefined` のオプションは省略時と同じように扱います。
+
 ## Features
 
 - 全角数字を半角数字に変換
@@ -62,7 +79,7 @@ npx.cmd normalize-ja-input --preset phone --changes "　０９０ー１２３４
 
 | 指定 | 動作 |
 | --- | --- |
-| `--preset <名前>` | `phone`、`furigana`、`email`、`multilineAddress` のいずれかを使います。省略時はライブラリの既定値を使います。 |
+| `--preset <名前>` | `phone`、`furigana`、`email`、`multilineAddress`、`legacy` のいずれかを使います。省略時はライブラリの既定値を使います。 |
 | `--changes` | 整形結果と変更した設定名を1行の JSON として出力し、末尾に改行を付けます。 |
 | `--check` | 整形が必要な箇所を標準エラー出力に報告します。 |
 | `--jsonl` | 標準入力から JSON を1行ずつ読み込み、各結果を1行ずつ出力します。 |
@@ -82,11 +99,11 @@ npx.cmd --% normalize-ja-input --changes ""
 | 終了コード | 意味 |
 | --- | --- |
 | `0` | 整形やヘルプ表示が完了しました。検査では、空の入力または整形済みの入力です。 |
-| `2` | オプション、引数、JSON Lines の入力に誤りがあります。引数を省略し、標準入力が端末につながっている場合も含みます。 |
+| `2` | オプション、引数、JSON Lines の入力に誤りがあるか、標準入力が不正な UTF-8 です。引数を省略し、標準入力が端末につながっている場合も含みます。 |
 | `1` | 入出力の処理に失敗しました。 |
 | `3` | `--check` で有効な入力を最後まで検査し、整形が必要な箇所が見つかりました。 |
 
-エラーは標準エラー出力に表示されます。
+エラーは標準エラー出力に表示されます。通常モードでは、標準入力に不正な UTF-8 があると標準出力は空になります。
 
 ### JSON Lines で複数件を整形する
 
@@ -205,11 +222,11 @@ normalizeJaInput("やまだ　ﾀﾛｳ", options)
 | --- | --- |
 | `normalizeJaInput(input, options?)` | 文字列を受け取り、整形後の文字列を返します。 |
 | `normalizeJaInputWithChanges(input, options?)` | 整形後の文字列と、実際に変更を加えた設定名を返します。 |
-| `NormalizeJaInputOptions` | 両関数の第2引数の型です。各項目は省略できます。 |
+| `NormalizeJaInputOptions` | 両関数の第2引数の型です。省略した項目と `undefined` を指定した項目には既定値が使われます。 |
 | `NormalizeJaInputResult` | `normalizeJaInputWithChanges` の戻り値の型です。 |
-| `jaInputPresets` | 入力欄ごとの読み取り専用オプションです。 |
+| `jaInputPresets` | 入力欄ごとの設定と v1 の整形ルールを提供する、読み取り専用のオプション集です。 |
 
-パッケージは ESM 形式で、TypeScript の型定義を同梱しています。
+パッケージは ESM 形式で、TypeScript の型定義、マップ、マップが参照する TypeScript ソースを同梱しています。
 
 ### 変更の内訳を取得する
 
@@ -240,11 +257,11 @@ normalizeJaInputWithChanges("わ\u3099", { kanaScript: "katakana", kanaMarks: "c
 | 5 | [`kanaMarks`](#kanamarks) | `"preserve"` |
 | 6 | [`kanaScript`](#kanascript) | `"preserve"` |
 | 7 | `kanaMarks` の再適用 | — |
-| 8 | [`hyphens`](#hyphens) | `"ascii"` |
+| 8 | [`hyphens`](#hyphens) | `"between-digits"` |
 | 9 | [`punctuation`](#punctuation) | `"preserve"` |
 | 10 | [`lineEndings`](#lineendings) | `"preserve"` |
 | 11 | [`trimLines`](#trimlines) | `false` |
-| 12 | [`collapseSpaces`](#collapsespaces) | `true` |
+| 12 | [`collapseSpaces`](#collapsespaces) | `"horizontal"` |
 | 13 | [`trim`](#trim) | `true` |
 
 手順7は、濁点・半濁点の結合と文字種変換の両方を有効にした場合に実行します。
@@ -298,13 +315,13 @@ normalizeJaInput("　東京都　港区　\r\n \t\r\n　芝公園　１丁目　
 
 Type: `boolean | "horizontal"`
 
-`true` は半角スペース、タブ、改行の並びを半角スペース1つにします。単独のタブや改行も半角スペースになります。`"horizontal"` は半角スペースとタブだけをまとめ、途中の改行を残します。前後の改行も残すには `trim: false` を指定してください。`false` はこの処理を無効にします。
+既定値の `"horizontal"` は半角スペースとタブだけをまとめ、途中の改行を残します。前後の改行も残すには `trim: false` を指定してください。`true` は半角スペース、タブ、改行の並びを半角スペース1つにします。単独のタブや改行も半角スペースになります。`false` はこの処理を無効にします。
 
 ```ts
 normalizeJaInput("山田   太郎")
 // => "山田 太郎"
 
-normalizeJaInput("東京都　　港区\n芝公園  １丁目", { collapseSpaces: "horizontal" })
+normalizeJaInput("東京都　　港区\n芝公園  １丁目")
 // => "東京都 港区\n芝公園 1丁目"
 ```
 
@@ -412,20 +429,20 @@ normalizeJaInput("あ\u3099", { kanaMarks: "compose" })
 
 Type: `"preserve" | "ascii" | "between-digits"`
 
-`"ascii"` は長音符 `ー` を含むハイフン類を ASCII の `-` に統一します。`"between-digits"` は対象の記号の直前と直後がどちらも半角または全角の数字の場合にだけ変換します。`"preserve"` はハイフン類をそのまま残します。
+既定値の `"between-digits"` は対象の記号の直前と直後がどちらも半角または全角の数字の場合にだけ変換します。`"ascii"` は長音符 `ー` を含むハイフン類を ASCII の `-` に統一します。`"preserve"` はハイフン類をそのまま残します。
 
 ```ts
 normalizeJaInput("090ー1234−5678")
 // => "090-1234-5678"
 
 normalizeJaInput("コーヒー")
-// => "コ-ヒ-"
-
-normalizeJaInput("コーヒー", { hyphens: "preserve" })
 // => "コーヒー"
 
-normalizeJaInput("コーヒー ０９０ー１２３４", { hyphens: "between-digits" })
+normalizeJaInput("コーヒー ０９０ー１２３４")
 // => "コーヒー 090-1234"
+
+normalizeJaInput("コーヒー", { hyphens: "ascii" })
+// => "コ-ヒ-"
 
 normalizeJaInput("０９０ー１２３４", { hyphens: "between-digits", digits: "preserve" })
 // => "０９０-１２３４"
@@ -451,10 +468,11 @@ normalizeJaInput("　ｔｅｓｔ＋１＠ｅｘａｍｐｌｅ．ｊｐ　", {
 
 | プリセット | 上書きする設定 |
 | --- | --- |
-| `phone` | `hyphens: "between-digits"` |
-| `furigana` | `katakana: "fullwidth"`、`hyphens: "preserve"` |
+| `phone` | `hyphens: "between-digits"`、`collapseSpaces: true` |
+| `furigana` | `katakana: "fullwidth"`、`hyphens: "preserve"`、`collapseSpaces: true` |
 | `email` | `punctuation: "ascii"`、`hyphens: "preserve"`、`spaces: "preserve"`、`collapseSpaces: false` |
 | `multilineAddress` | `collapseSpaces: "horizontal"`、`hyphens: "preserve"` |
+| `legacy` | `hyphens: "ascii"`、`collapseSpaces: true` |
 
 | 入力欄 | プリセットまたはオプション | 入力 → 出力 |
 | --- | --- | --- |
@@ -502,6 +520,8 @@ normalizeJaInput("東京都\u00A0港区\n芝公園\u202F１丁目", {
 - Official → `https://dl.fusai-hanabi.com`
 
 デモでは入力と出力のコードポイント数を確認できます。「Combining mark」の例で結合をオンにすると、見た目が同じ `がく` のコードポイント数が3から2になります。
+
+「Mixed」や「Multiline」の例では、「Default」と「Legacy (v1)」を切り替えて長音符と改行の扱いを確認できます。
 
 「Mixed spaces」の例では、入力欄の下に3種類の空白がコードポイント付きで表示されます。「Space conversion」で「Fullwidth + no-break spaces」を選ぶと、3種類とも半角スペースに変換されます。
 
