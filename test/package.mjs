@@ -235,9 +235,39 @@ jaInputPresets.phone.hyphens = "between-digits"
   expectCliOutput(["--changes", ""], '{"value":"","changes":[]}\n', "ignored standard input")
   expectCliOutput(["--changes"], '{"value":"","changes":[]}\n')
   expectCliOutput(["--", "--help"], "--help")
+  expectCliOutput(["--", "--no-trim"], "--no-trim")
+
+  const lineFlags = ["--line-endings", "lf", "--trim-lines", "--no-trim"]
+  const addressArgs = ["--preset", "multilineAddress", ...lineFlags]
+  const addressInput = "\r\n　東京都　港区　\r\n \t\r\n　芝公園　１丁目　\r受付\r\n"
+  const addressOutput = "\n東京都 港区\n\n芝公園 1丁目\n受付\n"
+  const addressChanges = ["spaces", "digits", "lineEndings", "trimLines"]
+  expectCliOutput(addressArgs, addressOutput, addressInput)
+  expectCliOutput(
+    [...addressArgs, "--changes"],
+    JSON.stringify({ value: addressOutput, changes: addressChanges }) + "\n",
+    addressInput,
+  )
+  expectCliOutput(["--no-trim", "　東京都　"], " 東京都 ")
+  expectCliOutput(["--line-endings=lf"], "甲\n乙\n丙", "甲\r\n乙\r丙")
+  expectCliOutput(
+    ["--line-endings=lf", "--line-endings", "preserve"],
+    "甲\r\n乙\r丙",
+    "甲\r\n乙\r丙",
+  )
+  expectCliOutput(
+    ["--preset", "legacy", "--line-endings", "lf", "--changes"],
+    '{"value":"甲 乙","changes":["lineEndings","collapseSpaces"]}\n',
+    "甲\r\n乙",
+  )
 
   expectCliOutput(["--jsonl"], '"ABC"\n""\n', '"　ＡＢＣ　"\r\n""')
   expectCliOutput(["--jsonl"], "")
+  expectCliOutput(
+    ["--jsonl", ...lineFlags],
+    JSON.stringify(addressOutput) + "\n",
+    JSON.stringify(addressInput) + "\r\n",
+  )
   expectCliOutput(
     ["--jsonl", "--field-preset", "note=legacy"],
     '{"note":"コ-ヒ- 090-1234"}\n',
@@ -309,6 +339,31 @@ jaInputPresets.phone.hyphens = "between-digits"
     '{"team=name":"ﾔﾏﾀﾞ","__proto__":"０９０ー１２３４","id":9007199254740993123456789}',
   )
 
+  const addressRecord = `{"id":9007199254740993123456789,"batch":1e+03,"address":${JSON.stringify(addressInput)},"note":"\\u0041"}`
+  const normalizedAddressRecord = addressRecord.replace(JSON.stringify(addressInput), JSON.stringify(addressOutput))
+  expectCliOutput(
+    ["--jsonl", "--field", "address", ...addressArgs, "--changes"],
+    `{"value":${normalizedAddressRecord},"changes":${JSON.stringify(addressChanges)}}\n`,
+    addressRecord,
+  )
+
+  const addressFieldPresets = [
+    "--jsonl", "--field-preset", "email=email", "--field-preset", "address=multilineAddress",
+    ...lineFlags,
+  ]
+  const addressAndEmail = addressRecord.replace(/}$/, ',"email":" \\r\\n Ａ＠ＥＸＡＭＰＬＥ．ＪＰ \\r "}')
+  const normalizedAddressAndEmail = normalizedAddressRecord.replace(/}$/, ',"email":"\\nA@EXAMPLE.JP\\n"}')
+  expectCliOutput(
+    [...addressFieldPresets, "--changes"],
+    `{"value":${normalizedAddressAndEmail},"changes":{"address":${JSON.stringify(addressChanges)},`
+      + '"email":["alphabets","punctuation","lineEndings","trimLines"]}}\n',
+    addressAndEmail,
+  )
+  expectCliCheck(addressFieldPresets, addressAndEmail, 3, 'Line 1 needs normalization in fields "address", "email".\n')
+  expectCliCheck(addressFieldPresets, normalizedAddressAndEmail, 0)
+
+  expectCliCheck(addressArgs, addressInput, 3, "Input needs normalization.\n")
+  expectCliCheck(addressArgs, addressOutput, 0)
   expectCliCheck([], "", 0)
   expectCliCheck(["山田 太郎"], "　ＡＢＣ　", 0)
   expectCliCheck(["--preset", "phone", "　０９０ー１２３４　"], "", 3, "Input needs normalization.\n")
@@ -366,6 +421,9 @@ jaInputPresets.phone.hyphens = "between-digits"
   assert.equal(help.stderr, "")
   assert.match(help.stdout, /normalize-ja-input \[--preset <name>\]/)
   assert.match(help.stdout, /phone, furigana, email, multilineAddress, legacy/)
+  assert.match(help.stdout, /--line-endings <preserve\|lf>/)
+  assert.match(help.stdout, /--trim-lines/)
+  assert.match(help.stdout, /--no-trim/)
   assert.match(help.stdout, /--jsonl/)
   assert.match(help.stdout, /--field <name>/)
   assert.match(help.stdout, /--field-preset <name>=<preset>/)
@@ -374,6 +432,9 @@ jaInputPresets.phone.hyphens = "between-digits"
   for (const [args, message] of [
     [["--unknown"], /Unknown option/],
     [["--preset"], /--preset/],
+    [["--line-endings"], /--line-endings/],
+    [["--line-endings=crlf"], /Invalid --line-endings value "crlf"/],
+    [["--jsonl", "--line-endings="], /Invalid --line-endings value ""/],
     [["--preset", "constructor", "入力"], /Unknown preset "constructor"/],
     [["先頭", "末尾"], /Expected at most one text argument/],
     [["--jsonl", ""], /--jsonl reads standard input/],

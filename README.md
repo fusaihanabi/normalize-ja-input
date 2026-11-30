@@ -80,6 +80,9 @@ npx.cmd normalize-ja-input --preset phone --changes "　０９０ー１２３４
 | 指定 | 動作 |
 | --- | --- |
 | `--preset <名前>` | `phone`、`furigana`、`email`、`multilineAddress`、`legacy` のいずれかを使います。省略時はライブラリの既定値を使います。 |
+| `--line-endings <preserve\|lf>` | `preserve` は改行コードを保持し、`lf` は CRLF と単独の CR を LF にそろえます。 |
+| `--trim-lines` | 各行の前後にある半角スペースとタブを取り除きます。 |
+| `--no-trim` | 入力全体の前後に対するトリムを無効にします。 |
 | `--changes` | 整形結果と変更した設定名を1行の JSON として出力し、末尾に改行を付けます。 |
 | `--check` | 整形が必要な箇所を標準エラー出力に報告します。 |
 | `--jsonl` | 標準入力から JSON を1行ずつ読み込み、各結果を1行ずつ出力します。 |
@@ -104,6 +107,23 @@ npx.cmd --% normalize-ja-input --changes ""
 | `3` | `--check` で有効な入力を最後まで検査し、整形が必要な箇所が見つかりました。 |
 
 エラーは標準エラー出力に表示されます。通常モードでは、標準入力に不正な UTF-8 があると標準出力は空になります。
+
+### 複数行テキストの改行と空白を整える
+
+2.1.0 から、`--line-endings`、`--trim-lines`、`--no-trim` を使えます。明示したフラグがプリセットに優先し、それ以外の設定にはプリセットまたはライブラリの既定値が使われます。`--line-endings=lf` とも書けます。`--line-endings` を複数回指定した場合は、最後の値が使われます。無効な値や値の指定漏れは、終了コード `2` の使用エラーになります。
+
+以下は macOS・Linux で、改行コードを LF にそろえ、各行の前後の空白を取り除きつつ、最後の改行を残す例です。
+
+```sh
+printf '　東京都　港区　\r\n \t\r\n　芝公園　１丁目　\r\n' |
+  npx normalize-ja-input --preset multilineAddress --line-endings lf --trim-lines --no-trim --changes
+```
+
+```json
+{"value":"東京都 港区\n\n芝公園 1丁目\n","changes":["spaces","digits","lineEndings","trimLines"]}
+```
+
+改行コードの変換、行ごとのトリム、空白の圧縮、入力全体のトリムの順に処理します。たとえば `--preset legacy --line-endings lf` では、LF にそろえた後に空白の圧縮で改行を半角スペースにまとめます。`--no-trim` が無効にするのは入力全体のトリムです。
 
 ### JSON Lines で複数件を整形する
 
@@ -147,6 +167,8 @@ npx.cmd --% normalize-ja-input --changes ""
 
 `--jsonl --field-preset <項目名>=<プリセット>` を項目ごとに指定します。最後の `=` で項目名とプリセットを分けるため、`team=name=furigana` は `team=name` というトップレベルの項目に `furigana` を適用します。
 
+`--line-endings`、`--trim-lines`、`--no-trim` を指定すると、整形対象のすべての項目で、それぞれのプリセットに優先します。
+
 ```powershell
 @'
 {"id":9007199254740993123456789,"batch":1e+03,"furigana":"ﾔﾏﾀﾞ　ﾀﾛｳ","phone":"０９０ー１２３４"}
@@ -163,7 +185,7 @@ npx.cmd --% normalize-ja-input --changes ""
 
 ### 整形が必要な箇所を調べる
 
-`--check` は、既存の整形ルールを使って、入力の文字列値と整形後の値を比較します。検査中の標準出力は空です。整形が必要な箇所だけを標準エラー出力に報告します。
+`--check` は、プリセットと明示した整形フラグを適用し、入力の文字列値と整形後の値を比較します。検査中の標準出力は空です。整形が必要な箇所だけを標準エラー出力に報告します。
 
 | 入力モード | 報告する内容 |
 | --- | --- |

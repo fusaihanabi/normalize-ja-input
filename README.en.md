@@ -159,6 +159,9 @@ Pass one string argument or pipe UTF-8 text to standard input. For an empty stri
 | Flag | Behavior |
 | --- | --- |
 | `--preset <name>` | Applies `phone`, `furigana`, `email`, `multilineAddress`, or `legacy`. Omitting it uses the library defaults. |
+| `--line-endings <preserve\|lf>` | `preserve` keeps the original line endings. `lf` converts CRLF and standalone CR to LF. |
+| `--trim-lines` | Removes leading and trailing ASCII spaces and tabs from each line. |
+| `--no-trim` | Disables trimming at the start and end of the whole string. |
 | `--changes` | Writes the normalized value and change information as JSON followed by LF. |
 | `--check` | Reports where normalization is needed through standard error. |
 | `--jsonl` | Reads and writes one JSON value per line. |
@@ -175,6 +178,23 @@ Pass one string argument or pipe UTF-8 text to standard input. For an empty stri
 | `3` | Check mode finished reading valid input and found text that needs normalization. |
 
 In regular text mode, invalid UTF-8 on standard input produces a diagnostic on standard error and leaves standard output empty.
+
+### Format multiline text
+
+Starting in 2.1.0, `--line-endings`, `--trim-lines`, and `--no-trim` override the corresponding preset options. Other options come from the preset or the library defaults. Both `--line-endings lf` and `--line-endings=lf` work. If you repeat `--line-endings`, the last value takes effect. A missing or unsupported value exits with code `2`.
+
+This macOS or Linux example converts line endings to LF and trims spaces and tabs from each line while keeping the final line break.
+
+```sh
+printf '　東京都　港区　\r\n \t\r\n　芝公園　１丁目　\r\n' |
+  npx normalize-ja-input --preset multilineAddress --line-endings lf --trim-lines --no-trim --changes
+```
+
+```json
+{"value":"東京都 港区\n\n芝公園 1丁目\n","changes":["spaces","digits","lineEndings","trimLines"]}
+```
+
+The CLI converts line endings, trims each line, collapses whitespace, and trims the whole string in that order. For example, `--preset legacy --line-endings lf` converts line endings to LF before the legacy preset collapses them to spaces. `--no-trim` skips only the final trim of the whole string.
 
 ### JSON Lines
 
@@ -193,6 +213,8 @@ Empty standard input processes zero records, and `""` is a valid record. A blank
 
 Use `--jsonl --field <name>` to normalize a top-level string field with the default options or the selected `--preset`. Use `--jsonl --field-preset <name>=<preset>` to assign separate presets to multiple fields. Field names match literally, including dots, and `--field-preset` splits at the last `=`. A missing, duplicated, or non-string target field causes a line-numbered error. Duplicate flag targets, unknown presets, or combining `--field-preset` with `--field` or `--preset` are usage errors.
 
+With `--field-preset`, `--line-endings`, `--trim-lines`, and `--no-trim` override the corresponding preset options for every selected field.
+
 ```powershell
 @'
 {"id":9007199254740993123456789,"batch":1e+03,"furigana":"ﾔﾏﾀﾞ　ﾀﾛｳ","phone":"０９０ー１２３４"}
@@ -207,7 +229,7 @@ Only changed string values are rewritten. Large numeric IDs, exponent notation, 
 
 ### Check mode
 
-`--check` compares each string value with its normalized form. It leaves standard output empty and reports affected input on standard error. Reports include line numbers in JSON Lines mode and field names when checking object fields. The comparison uses decoded strings, so equivalent JSON escape spellings give the same result. Check mode continues after findings, stops on invalid input with exit code `2`, and preserves earlier diagnostics. Use check mode independently of `--changes`.
+`--check` compares each string value with its normalized form using the selected preset and formatting flags. It leaves standard output empty and reports affected input on standard error. Reports include line numbers in JSON Lines mode and field names when checking object fields. The comparison uses decoded strings, so equivalent JSON escape spellings give the same result. Check mode continues after findings, stops on invalid input with exit code `2`, and preserves earlier diagnostics. Use check mode independently of `--changes`.
 
 ```powershell
 @'

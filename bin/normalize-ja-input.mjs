@@ -167,7 +167,7 @@ function normalizeJsonlFields(text, fields, { includeChanges, singleField, check
   return { output: `{"value":${record},"changes":${JSON.stringify(reportedChanges)}}` }
 }
 
-function parseFieldPresets(assignments) {
+function parseFieldPresets(assignments, overrides) {
   const fields = new Map()
   for (const assignment of assignments) {
     const separator = assignment.lastIndexOf("=")
@@ -183,7 +183,7 @@ function parseFieldPresets(assignments) {
     if (fields.has(field)) {
       return { error: `Duplicate --field-preset for field ${JSON.stringify(field)}.` }
     }
-    fields.set(field, jaInputPresets[preset])
+    fields.set(field, { ...jaInputPresets[preset], ...overrides })
   }
   return { fields }
 }
@@ -262,6 +262,9 @@ async function main() {
       allowPositionals: true,
       options: {
         preset: { type: "string" },
+        "line-endings": { type: "string" },
+        "trim-lines": { type: "boolean" },
+        "no-trim": { type: "boolean" },
         changes: { type: "boolean" },
         check: { type: "boolean" },
         jsonl: { type: "boolean" },
@@ -277,13 +280,17 @@ async function main() {
 
   const { values, positionals } = parsed
   if (values.help) {
-    process.stdout.write(`${command} [--preset <name>] [--changes | --check] [--] [text]
-${command} [--preset <name>] [--changes | --check] --jsonl [--field <name>]
-${command} [--changes | --check] --jsonl --field-preset <name>=<preset> [--field-preset <name>=<preset> ...]
+    const formattingFlags = "[--line-endings <preserve|lf>] [--trim-lines] [--no-trim]"
+    process.stdout.write(`${command} [--preset <name>] ${formattingFlags} [--changes | --check] [--] [text]
+${command} [--preset <name>] ${formattingFlags} [--changes | --check] --jsonl [--field <name>]
+${command} ${formattingFlags} [--changes | --check] --jsonl --field-preset <name>=<preset> [--field-preset <name>=<preset> ...]
 
 Normalize one text argument or read UTF-8 text from standard input.
 
   --preset <name>  Use a preset (${presets})
+  --line-endings <preserve|lf>  Preserve line endings or convert CRLF and CR to LF
+  --trim-lines     Remove leading and trailing spaces and tabs from each line
+  --no-trim        Skip trimming the start and end of the whole string
   --changes        Print the result and changes as JSON
   --check          Report required normalization to standard error and exit with 3 if any
   --jsonl          Normalize one JSON record per line from standard input
@@ -291,6 +298,8 @@ Normalize one text argument or read UTF-8 text from standard input.
   --field-preset   Use a preset for each named field with --jsonl (repeatable)
   --help           Show this help
   --               Treat the following text as an argument
+
+Formatting flags override preset options and apply to every selected field.
 `)
     return
   }
@@ -299,6 +308,17 @@ Normalize one text argument or read UTF-8 text from standard input.
     usageError("--check cannot be combined with --changes.")
     return
   }
+
+  const lineEndings = values["line-endings"]
+  if (lineEndings !== undefined && lineEndings !== "preserve" && lineEndings !== "lf") {
+    usageError(`Invalid --line-endings value ${JSON.stringify(lineEndings)}. Choose preserve or lf.`)
+    return
+  }
+
+  const overrides = {}
+  if (lineEndings !== undefined) overrides.lineEndings = lineEndings
+  if (values["trim-lines"]) overrides.trimLines = true
+  if (values["no-trim"]) overrides.trim = false
 
   const { preset, field, "field-preset": fieldPresetArgs } = values
   let fieldPresets
@@ -311,7 +331,7 @@ Normalize one text argument or read UTF-8 text from standard input.
       usageError("--field-preset cannot be combined with --field or --preset.")
       return
     }
-    const { fields, error } = parseFieldPresets(fieldPresetArgs)
+    const { fields, error } = parseFieldPresets(fieldPresetArgs, overrides)
     if (error) {
       usageError(error)
       return
@@ -327,7 +347,8 @@ Normalize one text argument or read UTF-8 text from standard input.
     usageError("--field requires --jsonl.")
     return
   }
-  const options = preset === undefined ? undefined : jaInputPresets[preset]
+  const presetOptions = preset === undefined ? undefined : jaInputPresets[preset]
+  const options = { ...presetOptions, ...overrides }
   if (values.jsonl) {
     if (positionals.length > 0) {
       usageError("--jsonl reads standard input and does not accept a text argument.")
